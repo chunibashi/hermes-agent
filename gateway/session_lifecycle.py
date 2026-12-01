@@ -218,15 +218,23 @@ class SessionLifecycleMixin:
         return self._policy_reset_reason(policy, entry.updated_at)
 
     def _route_reset_reason(
-        self, entry: SessionEntry, source: SessionSource, now: datetime
+        self, entry: SessionEntry, source: Optional[SessionSource] = None,
+        now: Optional[datetime] = None,
     ) -> Optional[str]:
         """Reset decision for an existing route (no lock; DB/config I/O). ``suspended`` always
         resets; otherwise the reset policy decides, and a still-pending resume marker is also
         freshness-gated — but ``session_reset.mode: none`` (user opted out of ALL automatic
         resets) makes an expired marker fall through to a normal resume, never a silent fresh
-        session."""
+        session.
+
+        ``source``/``now`` are optional for callers that only need "is this route reset-pending
+        at all" (the delegate-child recovery in ``_stale_entry_verdict``, which holds neither);
+        without them the decision degrades to the upstream suspension-only test rather than
+        guessing a platform policy."""
         if entry.suspended:
             return "suspended"
+        if source is None or now is None:
+            return None
         reason = self._should_reset(entry, source)
         if reason or not entry.resume_pending:
             return reason
