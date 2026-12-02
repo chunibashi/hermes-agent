@@ -1,7 +1,7 @@
 """Regression: a resume's banner inventory must never run cold ``check_fn`` probes.
 
 ``gateway/session_local_inventory._policy_tools`` builds the resume banner's tool
-inventory with ``model_tools.get_tool_definitions(..., skip_checks=True)``. Before
+inventory with ``tools.schemas.get_tool_definitions(..., skip_checks=True)``. Before
 ``skip_checks`` existed it ran the full probe sweep on every ``session.resume`` —
 measured 2.9s for the enabled set (4.2s for all 30 probes) while holding the GIL,
 which is what made the desktop's 30s RPC timeout fire. This pins the two contracts:
@@ -59,7 +59,7 @@ def test_policy_tools_banner_inventory_skips_probes(monkeypatch):
     """The resume banner's inventory call site asks for skip_checks (behavioural pin on
     the call that used to cost 2.9s per resume)."""
     from gateway import session_local_inventory
-    import model_tools
+    from tools import schemas as tool_schemas
 
     seen = {}
 
@@ -67,7 +67,9 @@ def test_policy_tools_banner_inventory_skips_probes(monkeypatch):
         seen.update(kw)
         return []
 
-    monkeypatch.setattr(model_tools, "get_tool_definitions", fake_get_definitions)
+    # The inventory imports ``tools.schemas`` inside the function (upstream moved the tool
+    # list out of ``model_tools``, which is now a compatibility shim), so pin that module.
+    monkeypatch.setattr(tool_schemas, "get_tool_definitions", fake_get_definitions)
 
     class Policy:
         platform = "cli"
