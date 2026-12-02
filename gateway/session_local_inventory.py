@@ -33,7 +33,7 @@ def _start_update_prefetch():
 
 def _grouped(tools):
     """``{toolset: [tool names]}`` exactly as main's ``_session_info`` grouped ``agent.tools``."""
-    from model_tools import get_toolset_for_tool
+    from tools.schemas import get_toolset_for_tool
     grouped: dict[str, list[str]] = {}
     for tool in tools or []:
         name = tool["function"]["name"]
@@ -49,14 +49,14 @@ def _policy_tools(policy, config):
     model is given. Probing availability here cost a cold ``check_fn`` sweep (~4.2s for the current
     30-probe set) on every ``session.resume``, holding the GIL long enough that the desktop's 30s
     RPC timeout fired. The turn's own agent build still runs the real checks."""
-    import model_tools
+    from tools import schemas as tool_schemas
     from agent.skill_utils import parse_config_string_list
     from tools.toolsets import session_disabled_toolsets, session_platform_tool_drops
     enabled = list(policy.current_toolsets(config))
     disabled = session_disabled_toolsets(
         parse_config_string_list((config.get("agent") or {}).get("disabled_toolsets")) or None, policy.platform,
         oneshot=policy.source == "oneshot")
-    tools = model_tools.get_tool_definitions(enabled_toolsets=enabled, disabled_toolsets=disabled,
+    tools = tool_schemas.get_tool_definitions(enabled_toolsets=enabled, disabled_toolsets=disabled,
                                              quiet_mode=True, skip_checks=True)
     drops = set(session_platform_tool_drops(policy.platform))
     return enabled, [tool for tool in tools or [] if tool["function"]["name"] not in drops]
@@ -85,7 +85,7 @@ def _cli_startup_notices(enabled):
     with contextlib.suppress(Exception):
         from hermes_cli.tool_availability_notices import (
             current_terminal_backend, filter_to_enabled_toolsets, tool_availability_warning_lines)
-        from model_tools import check_tool_availability
+        from tools.schemas import check_tool_availability
         from tools.terminal_tool import terminal_backend_unavailable_reason
         from tools.toolsets import resolve_toolset
         _, unavailable = check_tool_availability()

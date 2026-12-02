@@ -4,8 +4,10 @@ method-not-found detection and connect-error formatting. Split from tools/mcp/cl
 
 import asyncio
 import contextlib
+import contextvars
 import errno
 import importlib
+import json
 import logging
 import os
 import re
@@ -101,6 +103,20 @@ def _is_streamable_http_rejection(exc: BaseException) -> bool:
 
 
 _HTTP_REJECTION_BODY_CHARS = 300
+# ``{JSON-RPC id: last HTTP status}`` of the tools/call requests ONE tool handler sent. mcp >= 2.0 runs each POST
+# in a copy of the sending task's context, so the response hook writes into the call that sent the request.
+_TOOL_CALL_STATUSES: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar(
+    "mcp_tool_call_statuses", default=None)
+
+
+def _tools_call_id(request):
+    """JSON-RPC ``id`` of a buffered ``tools/call`` request, else None (GETs, other methods, batches)."""
+    try:
+        body = json.loads(request.content)
+    except (RuntimeError, TypeError, ValueError):  # RuntimeError: httpx RequestNotRead (streamed body)
+        return None
+    rid = body.get("id") if isinstance(body, dict) and body.get("method") == "tools/call" else None
+    return rid if isinstance(rid, (int, str)) else None
 
 
 def _make_http_rejection_recorder(sink: dict):
@@ -109,9 +125,17 @@ def _make_http_rejection_recorder(sink: dict):
     parse as a JSON-RPC error into the opaque ``-32603 Server returned an error response`` — the
     status and the server's own words (e.g. ``400 {"code":-32020,"message":"Unsupported
     MCP-Protocol-Version"}``) never reach the exception, so this is the only place they can be
-    observed. SSE bodies are never read (a stream would block the hook)."""
+    observed. SSE bodies are never read (a stream would block the hook).
+
+    Every response to a ``tools/call`` POST also lands in the sending handler's :data:`_TOOL_CALL_STATUSES`
+    under the request's JSON-RPC id: a folded 401 is the only sign that call needs sign-in. The last leg
+    wins, so a 401 the OAuth flow answered by resending the same request never marks the call; a
+    concurrent call (even of the same tool) or the background GET stream writes elsewhere."""
 
     async def _record(response):
+        statuses = _TOOL_CALL_STATUSES.get()
+        if statuses is not None and (rid := _tools_call_id(response.request)) is not None:
+            statuses[rid] = response.status_code
         if response.status_code < 400:
             return
         body = ""
