@@ -572,13 +572,9 @@ export const savedDraftAt = (scope: string | null | undefined): number | undefin
 export const clearSessionDraft = (scope: string | null | undefined) => stashSessionDraft(scope, '', [])
 
 /**
- * Stored draft scopes that hold content, excluding any fresh-chat key. The
- * dead-session prune sweeps these to discard drafts whose sessions no longer
- * exist on the backend; a fresh draft is never a session reference. The
- * exclusion must cover the per-instance `__new__:<uuid>` successors (#66662),
- * not just the legacy `__new__` bucket — otherwise the prune probes the live
- * new-chat key over the session API, 404s on it, and silently deletes the
- * user's unsent draft ~2s after boot.
+ * Stored draft scopes that hold content, excluding any fresh new-chat draft scope (`__new__` or
+ * `__new__:<uuid>`). The dead-session prune sweeps these to discard drafts whose sessions no longer
+ * exist on the backend; a fresh new-chat draft is never a session reference (HADESK-214).
  */
 export function stashedDraftScopes(): string[] {
   return [...draftsBySession.keys()].filter(key => !isFreshDraftScope(key))
