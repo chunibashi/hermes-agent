@@ -11,8 +11,10 @@ import { $portalShell } from '@/store/shell-variant'
 
 /** The cycle every theme walks, and the order "Make it yours" offers them: the picker's own order
  *  (Onboarding 18695:18059, 18695:18219: Ascend, Cathedral, Forest, Angel, Sword, Throne, Lattice),
- *  then the Brand rows it does not show, with Vanilla (a faint watermark, close to no artwork) last so
- *  a first launch opens on a picture. */
+ *  then the Brand rows it does not show, with Vanilla (a faint watermark, close to no artwork) last
+ *  of the built-in set so a first launch opens on a picture. Jingyuniang is the owner's own pick,
+ *  appended after the Brand set: the built-ins keep Figma's order and the rotation still opens on
+ *  Ascend (ARTWORKS[0]), while the personal image rides at the end of the row. */
 export const ARTWORKS = [
   'ascend',
   'cathedral',
@@ -23,7 +25,8 @@ export const ARTWORKS = [
   'lattice',
   'wing',
   'karborn',
-  'vanilla'
+  'vanilla',
+  'jingyuniang'
 ] as const
 
 export type Artwork = (typeof ARTWORKS)[number]

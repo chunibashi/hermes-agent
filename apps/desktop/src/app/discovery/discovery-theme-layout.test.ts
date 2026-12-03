@@ -4,7 +4,8 @@ import { resolve } from 'node:path'
 import { expect, it } from 'vitest'
 
 /** Light/Dark is a layout input for "Make it yours": `artworksFor('light')` offers two artworks,
- *  `artworksFor('dark')` ten, so the stage-wide row gets wider and narrower under the column as the
+ *  `artworksFor('dark')` eleven (the ten Figma rows plus the owner's own), so the stage-wide row gets
+ *  wider and narrower under the column as the
  *  mode flips. None of that may reach the layout: the column is centred by auto margins, and a
  *  horizontal scroll range (the old implicit `overflow-x: auto` from `overflow-y: auto`) would let a
  *  focus/scroll offset ride it off-centre and off the right edge (HADESK-248). */

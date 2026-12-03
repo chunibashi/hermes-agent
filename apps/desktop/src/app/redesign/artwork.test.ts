@@ -35,7 +35,7 @@ function launches(mode: ArtworkMode, count: number): Artwork[] {
 
 describe('the launch rotation', () => {
   it('walks every dark artwork in Figma order, then starts over', () => {
-    expect(launches('dark', 11)).toEqual([...ARTWORKS, 'ascend'])
+    expect(launches('dark', ARTWORKS.length + 1)).toEqual([...ARTWORKS, 'ascend'])
   })
 
   it('alternates the two light artworks', () => {

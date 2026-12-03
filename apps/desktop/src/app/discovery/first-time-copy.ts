@@ -187,7 +187,8 @@ const en: FirstTimeCopy = {
           lattice: 'Lattice',
           wing: 'Wing',
           karborn: 'Karborn',
-          vanilla: 'Vanilla'
+          vanilla: 'Vanilla',
+          jingyuniang: 'Jingyuniang'
         }
       }
     },
@@ -344,7 +345,8 @@ const fr: FirstTimeCopy = {
           lattice: 'Lattice',
           wing: 'Wing',
           karborn: 'Karborn',
-          vanilla: 'Vanilla'
+          vanilla: 'Vanilla',
+          jingyuniang: 'Jingyuniang'
         }
       }
     },
@@ -501,7 +503,8 @@ const de: FirstTimeCopy = {
           lattice: 'Lattice',
           wing: 'Wing',
           karborn: 'Karborn',
-          vanilla: 'Vanilla'
+          vanilla: 'Vanilla',
+          jingyuniang: 'Jingyuniang'
         }
       }
     },
@@ -659,7 +662,8 @@ const es: FirstTimeCopy = {
           lattice: 'Lattice',
           wing: 'Wing',
           karborn: 'Karborn',
-          vanilla: 'Vanilla'
+          vanilla: 'Vanilla',
+          jingyuniang: 'Jingyuniang'
         }
       }
     },
@@ -816,7 +820,8 @@ const ja: FirstTimeCopy = {
           lattice: 'Lattice',
           wing: 'Wing',
           karborn: 'Karborn',
-          vanilla: 'Vanilla'
+          vanilla: 'Vanilla',
+          jingyuniang: 'Jingyuniang'
         }
       }
     },
@@ -973,7 +978,8 @@ const zh: FirstTimeCopy = {
           lattice: 'Lattice',
           wing: 'Wing',
           karborn: 'Karborn',
-          vanilla: 'Vanilla'
+          vanilla: 'Vanilla',
+          jingyuniang: 'Jingyuniang'
         }
       }
     },
@@ -1130,7 +1136,8 @@ const zhHant: FirstTimeCopy = {
           lattice: 'Lattice',
           wing: 'Wing',
           karborn: 'Karborn',
-          vanilla: 'Vanilla'
+          vanilla: 'Vanilla',
+          jingyuniang: 'Jingyuniang'
         }
       }
     },
@@ -1287,7 +1294,8 @@ const ru: FirstTimeCopy = {
           lattice: 'Lattice',
           wing: 'Wing',
           karborn: 'Karborn',
-          vanilla: 'Vanilla'
+          vanilla: 'Vanilla',
+          jingyuniang: 'Jingyuniang'
         }
       }
     },
@@ -1444,7 +1452,8 @@ const ar: FirstTimeCopy = {
           lattice: 'Lattice',
           wing: 'Wing',
           karborn: 'Karborn',
-          vanilla: 'Vanilla'
+          vanilla: 'Vanilla',
+          jingyuniang: 'Jingyuniang'
         }
       }
     },

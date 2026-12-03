@@ -74,6 +74,21 @@
   --artwork-h: 1113.51;
 }
 
+/* Jingyuniang (the owner's own wallpaper, DeepSeek whale girl): a 16:9 photo, so it covers the
+   1280×880 frame the way `cover` would — drawn 1580×888.75 at (-150, -4.38) so its sides and top
+   reach past the 5px bezel and no window aspect ever shows bare ground. Dark only: the light theme
+   has no light treatment for it, so a light window paints the next artwork it does draw. The
+   engraved HUD text sits in its left half, so a light veil over it is all it needs. */
+:root.dark[data-shell='portal'][data-artwork-dark='jingyuniang'] {
+  --portal-surface-canvas: var(--portal-artwork-ground-photo);
+  --artwork-image: url('../../assets/artwork-jingyuniang.avif');
+  --artwork-over: linear-gradient(color-mix(in srgb, var(--portal-surface-canvas) 20%, transparent));
+  --artwork-x: -150;
+  --artwork-y: -4.38;
+  --artwork-w: 1580;
+  --artwork-h: 888.75;
+}
+
 /* None (Settings › Appearance, the artwork switched off): each theme's Vanilla ground with no image
    on it. The panels keep their grain (--artwork-panel-noise), so the window is its colour and that
    texture. A custom skin paints no artwork at all: its theme's surfaces are the canvas. */
@@ -298,6 +313,12 @@
 :root[data-shell='portal']:not(.dark) .discovery-artwork[data-artwork='vanilla'] {
   background-color: var(--portal-artwork-ground-light);
   --discovery-artwork-blend: difference;
+}
+
+/* The owner's own pick (Jingyuniang): the 2x thumbnail of the personal wallpaper, dark only — it has
+   no light treatment, so light mode draws the row's light set without it. */
+:root[data-shell='portal'] .discovery-artwork[data-artwork='jingyuniang'] {
+  --discovery-artwork-image: url('../../assets/artwork-jingyuniang-thumb.avif');
 }
 
 :root[data-shell='portal']:not(.dark) .discovery-artwork[data-artwork='ascend'] {

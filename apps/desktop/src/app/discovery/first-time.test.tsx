@@ -24,7 +24,7 @@ import type { SessionInfo } from '@/types/hermes'
 
 import { ComposerModelRow } from '../chat/composer/controls'
 import type { ChatBarState } from '../chat/composer/types'
-import { $artworkChoice, installArtworkAttributes } from '../redesign/artwork'
+import { $artworkChoice, ARTWORKS, installArtworkAttributes } from '../redesign/artwork'
 
 import { DeveloperViewOffer } from './developer-view-offer'
 import { discoveryCopy } from './discovery-copy'
@@ -355,7 +355,7 @@ describe('the first-time splash in the shell', () => {
     fireEvent.click(within(spacing).getByRole('radio', { name: 'Comfortable' }))
 
     const artworks = screen.getByRole('group', { name: copy.splash.theme.artwork.title })
-    expect(within(artworks).getAllByRole('radio')).toHaveLength(11)
+    expect(within(artworks).getAllByRole('radio')).toHaveLength(ARTWORKS.length + 1)
     fireEvent.click(within(artworks).getByRole('radio', { name: 'No background' }))
     expect($artworkChoice.get()).toBe('none')
 
@@ -373,6 +373,30 @@ describe('the first-time splash in the shell', () => {
       within(screen.getByRole('group', { name: copy.splash.theme.artwork.title })).getAllByRole('radio')
     ).toHaveLength(3)
     disposeArtwork()
+  })
+
+  it('scrolls the artwork row sideways with a plain wheel, since its scrollbar is hidden', () => {
+    window.localStorage.setItem('hermes-boot-color-scheme', 'dark')
+    renderShell()
+    settle([])
+    fireEvent.click(screen.getByRole('button', { name: copy.splash.style.action }))
+
+    const track = screen.getByRole('group', { name: copy.splash.theme.artwork.title }).querySelector(
+      '.discovery-artworks-track'
+    ) as HTMLDivElement
+
+    // jsdom has no layout: give the row a scroll range so the handler's own guard passes.
+    Object.defineProperty(track, 'scrollWidth', { configurable: true, value: 900 })
+    Object.defineProperty(track, 'clientWidth', { configurable: true, value: 300 })
+    track.scrollLeft = 0
+
+    fireEvent.wheel(track, { deltaY: 120 })
+    expect(track.scrollLeft).toBe(120)
+
+    // A trackpad's sideways gesture is already the row's own scroll: it passes through untouched.
+    track.scrollLeft = 120
+    fireEvent.wheel(track, { deltaX: 200, deltaY: 20 })
+    expect(track.scrollLeft).toBe(120)
   })
 
   it('has no ×: Escape and any nav click close it, and it stays closed', () => {
