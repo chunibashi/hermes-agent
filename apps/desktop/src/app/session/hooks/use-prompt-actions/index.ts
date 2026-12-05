@@ -735,7 +735,7 @@ export function usePromptActions({
 
       return await submitPromptText(rawText, options)
     },
-    [executeSlashCommand, submitPromptText]
+    [copy, executeSlashCommand, submitPromptText]
   )
 
   const transcribeVoiceAudio = useCallback(

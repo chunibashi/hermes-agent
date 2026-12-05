@@ -403,8 +403,10 @@ export function useComposerQueue({
 
   // `submissionId` names the restored send this draft retries: the admission (or the local entry that
   // drains under its id) keeps it, so the owner never runs the interrupted original a second time.
-  const queueCurrentDraft = useCallback((submissionId?: string) => {
-    const text = draftRef.current
+  // `prompt` queues other words than the draft's with its attachments (a typed `/queue <prompt>`).
+  const queueCurrentDraft = useCallback((submissionId?: string, prompt?: string) => {
+    const draft = draftRef.current
+    const text = prompt ?? draft
 
     if (!activeQueueSessionKey || (!text.trim() && attachments.length === 0)) {
       return false
@@ -442,7 +444,7 @@ export function useComposerQueue({
             return false
           }
 
-          if (currentQueueKeyRef.current === activeQueueSessionKey && draftRef.current === text) {
+          if (currentQueueKeyRef.current === activeQueueSessionKey && draftRef.current === draft) {
             clearDraft()
             scope.attachments.removeOccurrences(attachments)
           }
@@ -471,7 +473,7 @@ export function useComposerQueue({
     triggerHaptic('selection')
 
     return true
-  }, [activeQueueSessionKey, attachments, clearDraft, draftRef, scope.attachments, onSubmit, replyPaused, sessionId, t.composer])
+  }, [activeQueueSessionKey, attachments, clearDraft, draftRef, scope.attachments, onSubmit, replyPaused, sessionId, t.composer, t.desktop])
 
   // All queue drain paths share one lock + send-then-remove sequence.
   // `pickEntry` lets each caller choose head, by-id, or skip-edited, from the

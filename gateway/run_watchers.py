@@ -60,7 +60,7 @@ class GatewaySessionWatchersMixin(GatewayAutoResumeMixin):
     ``GatewayAutoResumeMixin``, the ``delegation.auto_resume`` scheduler)."""
 
     async def _session_expiry_watcher(self, interval: int = 300):
-        """Finalize expired sessions, then run the cache/store sweeps."""
+        """Finalize expired sessions (the 300 s cache/store sweeps are ``_session_housekeeping_watcher``)."""
         await asyncio.sleep(60)  # initial delay — let the gateway fully start
         finalize_failures: dict[str, int] = {}  # session_id -> consecutive failure count
         while self._running:
@@ -73,7 +73,6 @@ class GatewaySessionWatchersMixin(GatewayAutoResumeMixin):
                 ]
                 if expired:
                     await self._finalize_expired_sessions(expired, finalize_failures)
-                await self._expiry_housekeeping()
             except Exception as e:
                 logger.debug("Session expiry watcher error: %s", e)
             await _interruptible_sleep(self, interval)
@@ -140,14 +139,35 @@ class GatewaySessionWatchersMixin(GatewayAutoResumeMixin):
         await self.async_session_store.set_expiry_finalized(entry)
         logger.debug("Session expiry finalized for %s", entry.session_id)
 
-    async def _expiry_housekeeping(self) -> None:
+    async def _session_housekeeping_watcher(self, interval: int = 300):
+        """Reclaim resources without ending durable conversations."""
+        await asyncio.sleep(60)
+        while self._running:
+            try:
+                await self._session_housekeeping()
+            except Exception as e:
+                logger.debug("Session housekeeping error: %s", e)
+            await _interruptible_sleep(self, interval)
+
+    async def _cache_edge_watcher(self):
+        """Claim each idle chat's cache edge on the owners' cadence (``CHECK_INTERVAL_SECONDS``), not the
+        300 s housekeeping pass: the edge falls ~50 s before a 5m entry dies, so a 5-minute scan
+        summarised the chat after its cache was gone and a message in between paid the full cold prompt."""
+        from agent.prompt_cache_lifecycle import CHECK_INTERVAL_SECONDS
+        while self._running:
+            try:
+                await self._compact_idle_sessions_before_cache_expiry()
+            except Exception:
+                logger.debug("Cache-edge scan failed", exc_info=True)
+            await _interruptible_sleep(self, int(CHECK_INTERVAL_SECONDS))
+
+    async def _session_housekeeping(self) -> None:
         """Idle/pressure agent-cache sweeps plus the hourly SessionStore prune."""
         try:
             if evicted := self._sweep_idle_cached_agents():
                 logger.info("Agent cache idle sweep: evicted %d agent(s)", evicted)
         except Exception as e:
             logger.debug("Idle agent sweep failed: %s", e)
-        await self._compact_idle_sessions_before_cache_expiry()
         # Neither LRU cap nor idle TTL knows what a cached transcript costs in memory.
         try:
             # Neither the LRU cap nor the idle TTL is aware of how much memory a cached transcript costs, so
@@ -288,7 +308,8 @@ class GatewaySessionWatchersMixin(GatewayAutoResumeMixin):
         if action == IDLE_ACTION:
             await self._compact_idle_session(key, entry, live_agent, history)
             return
-        await self._run_manual_compression(entry.origin, entry, history, CompressRequest(), trigger=TRIGGER)
+        await self._run_manual_compression(entry.origin, entry, history, CompressRequest(), trigger=TRIGGER,
+                                           session_agent=live_agent)
         logger.info("Cache-expiry compaction: session=%s", key)
 
     async def _compact_idle_session(self, key: str, entry, live_agent, history: list) -> None:
@@ -302,7 +323,8 @@ class GatewaySessionWatchersMixin(GatewayAutoResumeMixin):
         # Re-checked here, not only at the claim: the job may have waited for a slot behind other summaries.
         if self._is_session_running(key) or has_buffered_input(self, key):
             return
-        reply = await self._run_manual_compression(entry.origin, entry, history, CompressRequest(), trigger=IDLE_ACTION)
+        reply = await self._run_manual_compression(entry.origin, entry, history, CompressRequest(), trigger=IDLE_ACTION,
+                                                   session_agent=live_agent)
         logger.info("Background idle compaction: session=%s idle_after=%ss result=%s",
                     key, idle_policy_seconds(live_agent), " | ".join(str(reply or "").splitlines()[:2]))
 
