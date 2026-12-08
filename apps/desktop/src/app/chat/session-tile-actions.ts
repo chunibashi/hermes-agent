@@ -23,6 +23,7 @@ import { resetSessionBackground } from '@/store/composer-status'
 import { confirm } from '@/store/confirm'
 import { notify, notifyError } from '@/store/notifications'
 import { clearPreviewArtifacts } from '@/store/preview-status'
+import { isReadOnlyRuntimeId, isStoredTranscriptReadOnly } from '@/store/read-only-transcript'
 import { $sessions, knownSessionOwner, ownerLookupSessionRows, sessionMatchesStoredId } from '@/store/session'
 import {
   requestForSessionProfile,
@@ -547,7 +548,8 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
       sourceText?: string,
       rebindRowIds?: readonly number[],
       confirmDeepTruncate?: boolean,
-      submissionId?: string
+      submissionId?: string,
+      attachmentRefs?: readonly string[]
     ) =>
       runRewindSubmit(
         requestSessionGateway,
@@ -564,7 +566,8 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
         sourceText,
         rebindRowIds,
         confirmDeepTruncate,
-        submissionId
+        submissionId,
+        attachmentRefs
       ),
     [bindRecoveredRuntime, requestSessionGateway]
   )
@@ -591,7 +594,7 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
       const state = readState()
       const runtimeId = runtimeIdRef.current
 
-      if (!state || state.busy) {
+      if (!state || state.busy || isReadOnlyRuntimeId(runtimeId) || isStoredTranscriptReadOnly(storedIdRef.current)) {
         return
       }
 
@@ -626,7 +629,8 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
             plan.sourceText,
             durableRowIdsForRebind(messages),
             plan.confirmDeepTruncate,
-            plan.submissionId
+            plan.submissionId,
+            plan.attachmentRefs
           )
         )
       } catch (err) {
