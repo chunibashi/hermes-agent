@@ -2121,6 +2121,8 @@ export interface UserDeviceDescriptor {
   temp_dir: string
   computer_use?: boolean
   app_version?: string
+  off_profiles?: string[]
+  connection_id?: string
 }
 /** The Desktop's "Execution on this computer" setting is Off: only the install id, never the machine's facts (hostname, user, home, OS), so a backend learns "turned off" and nothing about the computer. It withdraws the device from a session that already had it (its calls get the turned-off error, its tools and prompt stay) and never gives it to one that did not. ``device: null`` still means Off for a connection that declared before. */
 export interface UserDeviceOff {
@@ -2135,6 +2137,8 @@ export interface ClientCapabilitiesResult {
   client_activity_connection?: boolean
   project_sessions_paging?: boolean
   device_bridge?: boolean
+  device_bridge_profiles?: boolean
+  device_bridge_connections?: boolean
 }
 export interface ClientActivityParams {
   sessions: string[]
@@ -5264,6 +5268,7 @@ export interface SkinPayload {
   banner_hero?: string
   tool_prefix?: string
   help_header?: string
+  profile?: string | null
   [key: string]: unknown
 }
 export interface ClarifyRespondParams {
@@ -6137,6 +6142,7 @@ export interface ThemeValues {
 export interface DeviceAuthorizeRequestParams {
   session_id: string
   device_id: string
+  profile?: string | null
   tool: string
   summary: string
   detail?: string | null
@@ -6154,6 +6160,7 @@ export interface DeviceAuthorizeResult {
 export interface DeviceExecRequestParams {
   session_id: string
   device_id: string
+  profile?: string | null
   exec_id: string
   grant: string
   command: string
@@ -6170,6 +6177,7 @@ export interface DeviceExecResult {
 export interface DeviceCancelRequestParams {
   session_id: string
   device_id: string
+  profile?: string | null
   exec_id: string
 }
 export interface DeviceCancelResult {
@@ -6178,6 +6186,7 @@ export interface DeviceCancelResult {
 export interface DeviceReleaseRequestParams {
   session_id: string
   device_id: string
+  profile?: string | null
   grant: string
 }
 export interface DeviceReleaseResult {
@@ -6251,6 +6260,8 @@ export interface GatewayReadyPayload {
   heartbeat?: boolean | null
   session_authority?: boolean | null
   skin_etag?: string
+  skin_profile?: string | null
+  profile_skins?: Record<string, SkinPayload> | null
   resumed_handshake?: boolean | null
 }
 /** ``agent/onboarding_record.py::_transition``: the run ``run_id`` stopped being in progress. ``stored_session_id`` is its chat at the compression tip. ``done``: the first-task card was answered; ``skipped``: Skip setup; ``replaced``: a rerun opened a new run; ``deleted``: its chat was deleted. */
