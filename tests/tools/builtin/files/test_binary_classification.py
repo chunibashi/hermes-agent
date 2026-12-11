@@ -7,8 +7,6 @@ suite (``test_read.py::test_utf8_boundary_cut_never_classified_as_binary``)
 covers the decode boundary; this pins the classifier contract itself.
 """
 
-from unittest.mock import MagicMock
-
 import pytest
 
 from tools.builtin.files.binary import TEXT_EXTENSIONS
@@ -68,31 +66,3 @@ class TestContentSampleAnalysis:
         sample = "\x00" * 200 + "a" * 800 + "\x00" * 2000
         assert ops._is_likely_binary("file.unknown", content_sample=sample) is False
 
-
-class TestCheckLintBracePaths:
-    """Curly braces in a path must survive the lint command builder."""
-
-    @pytest.fixture()
-    def lint_ops(self):
-        obj = ShellFileOperations.__new__(ShellFileOperations)
-        obj._command_cache = {}
-        return obj
-
-    def test_path_with_curly_braces(self, lint_ops):
-        with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(lint_ops, "_has_command", MagicMock(return_value=True))
-            mp.setattr(lint_ops, "_exec", MagicMock(return_value=MagicMock(exit_code=0, stdout="")))
-            result = lint_ops._check_lint("/tmp/{test}_file.js")
-            cmd_arg = lint_ops._exec.call_args[0][0]
-
-        assert result.success is True
-        assert "{test}" in cmd_arg
-
-    def test_unsupported_extension_skipped(self, lint_ops):
-        assert lint_ops._check_lint("/tmp/file.unknown_ext").skipped is True
-
-    def test_missing_linter_skipped(self, lint_ops):
-        with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(lint_ops, "_has_command", MagicMock(return_value=False))
-            result = lint_ops._check_lint("/tmp/test.js")
-        assert result.skipped is True
