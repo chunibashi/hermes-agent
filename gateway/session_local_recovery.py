@@ -407,16 +407,14 @@ def _fit_archive(live_rows, display):
 
 
 async def prepare_history(authority, ref):
-    """``local_history``'s lineage read, off the owner loop and off the SHARED pool; the locked
-    part re-reads only the live tip."""
-    # transcript_target may restore_local_session (DB read + policy rebuild) for a cold session: it
-    # ran synchronously on the owner loop and, like display_rows, is pure I/O + CPU — offload it so
-    # a slow cold resume never freezes the WS reader (clarify.respond / interrupt starve, 30s
-    # timeouts). The resume pool (not asyncio.to_thread) so a concurrent turn's tool calls — cron
-    # jobs, second chats, delegations — cannot queue the lineage read behind their own workers.
+    """``local_history``'s lineage read, off the owner loop; the locked part re-reads only the live tip.
+    ``transcript_target`` may restore a cold session (DB read + policy rebuild), so it runs on the resume
+    pool; ``display_rows`` is storage reads plus the in-process cached resume limit, so it runs on the
+    store's own pool: an attach never queues behind slow work on asyncio.to_thread's shared one."""
     from gateway.session_resume_executor import resume_offload
     target = await resume_offload(transcript_target, authority, ref)
-    return target, await resume_offload(display_rows, authority_persistence(authority), target)
+    store = authority_persistence(authority)
+    return target, await store.aio.call(display_rows, store, target)
 
 
 def omitted_history_state(store, target):
@@ -557,14 +555,18 @@ def _messaging_lanes():
     return frozenset(label for label in labels if _messaging_platform(label) is not None)
 
 
-def release_handed_off_receipts(store, *, epoch):
+async def release_handed_off_receipts(store, *, epoch):
     """Boot heal for #143286: an older build's ``/handoff`` (or a platform ``/resume``) moved a local
     session onto a messaging lane but kept its local receipt, so every open, pin or rename refused it
     (``stored identity mismatch``) and its title never resolved. Retire each such receipt, so the row
     restores from its route like any other platform session, and move the rest of its conversation
     there with it. Only receipts whose CURRENT target a messaging lane now holds: any other refused
-    receipt stays as it is, logged when it is touched. *store* is the storage interface handle."""
-    for owner, (target, source) in store.bindings.release_handed_off_receipts(epoch=epoch, lanes=_messaging_lanes()).items():
+    receipt stays as it is, logged when it is touched. *store* is the storage interface handle.
+    The lane names come from a plugin manifest scan (file reads): resolved on asyncio.to_thread, so only the
+    bindings write runs on the store's own pool."""
+    lanes = await asyncio.to_thread(_messaging_lanes)
+    handed = await store.aio.bindings.release_handed_off_receipts(epoch=epoch, lanes=lanes)
+    for owner, (target, source) in handed.items():
         logging.getLogger(__name__).info(
             'Local session %s was handed off to %s (row %s); released its local receipt', owner, source, target)
 
