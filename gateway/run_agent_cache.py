@@ -943,6 +943,20 @@ class GatewayAgentCacheMixin:
         with scope:
             target(*args)
 
+    def _finalizable_unexpired_session_entry(self, key: str):
+        """Session-store entry for ``key`` when the expiry watcher will still finalize it; None when
+        missing, not finalizable (``mode == "none"``) or already expired (the watcher handles those)."""
+        _store = getattr(self, "session_store", None)
+        if _store is None:
+            return None
+        try:
+            _store._ensure_loaded()
+            entry = _store._entries.get(key)
+        except Exception:
+            return None
+        ok = entry is not None and _store.is_session_finalizable(entry) and not _store._is_session_expired(entry)
+        return entry if ok else None
+
     def _commit_memory_before_soft_evict(self, agent: Any, key: str, boundary: bool = False) -> None:
         """Commit the live transcript to memory providers before resource-only eviction. A session
         boundary (reset, compress) also ends the context engine's session; that engine can run without a provider."""
