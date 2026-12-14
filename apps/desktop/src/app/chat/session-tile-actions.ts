@@ -18,6 +18,7 @@ import { useI18n } from '@/i18n'
 import { type ChatMessage, textPart } from '@/lib/chat-messages'
 import { isSlashCommandText } from '@/lib/chat-runtime'
 import { triggerHaptic } from '@/lib/haptics'
+import { isGatewayStagedKind } from '@/lib/media-attachments'
 import type { VoiceAside } from '@/lib/voice-aside'
 import type { ComposerAttachment } from '@/store/composer'
 import { resetSessionBackground } from '@/store/composer-status'
@@ -258,7 +259,7 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
           continue
         }
 
-        if (attachment.kind === 'image' || attachment.kind === 'file') {
+        if (isGatewayStagedKind(attachment.kind)) {
           const next = await uploadComposerAttachment(attachment, {
             backendCwd: readState()?.cwd,
             remote,
@@ -700,7 +701,9 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
             plan.truncateRowId,
             plan.sourceText,
             durableRowIdsForRebind(messages),
-            true
+            true,
+            undefined,
+            plan.attachmentRefs
           )
         )
       } catch (err) {
@@ -736,7 +739,9 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
                   retryPlan.truncateRowId,
                   retryPlan.sourceText,
                   durableRowIdsForRebind(freshMessages),
-                  true
+                  true,
+                  undefined,
+                  retryPlan.attachmentRefs
                 )
               )
 
@@ -810,7 +815,9 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
             plan.truncateRowId,
             plan.sourceText,
             durableRowIdsForRebind(messages),
-            plan.confirmDeepTruncate
+            plan.confirmDeepTruncate,
+            undefined,
+            plan.attachmentRefs
           )
         )
       } catch (err) {
