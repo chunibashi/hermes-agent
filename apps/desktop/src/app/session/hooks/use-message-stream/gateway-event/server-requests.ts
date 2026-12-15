@@ -305,6 +305,9 @@ const parkClarify = (ctx: ServerRequestContext, clarifyRequest: ClarifyRequest) 
         needsInput: true
       }
     })
+
+    // The inline question follows normal transcript growth. Only a reader's
+    // explicit jump should leave scrollback, even on the active session.
   }
 
   // Deliberately does NOT scroll the transcript. A question arriving is not a

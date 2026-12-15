@@ -86,7 +86,7 @@ describe('clarify request stream hydration', () => {
     })
   })
 
-  it('never moves the transcript when the active session raises a clarify', () => {
+  it('mounts an active-session question without forcing a jump out of scrollback', () => {
     mountStream()
 
     clarifyRequest({
@@ -94,10 +94,7 @@ describe('clarify request stream hydration', () => {
       request_id: 'req-reveal'
     })
 
-    // Offered, never force-revealed. Scrolling here re-locks stick-to-bottom
-    // and drags a reader who had scrolled up back down (and kept them there
-    // while the card laid out). The sidebar flag, the native notification and
-    // the jump button are the affordances instead.
+    expect(clarifyParts()).toMatchObject([{ toolCallId: 'req-reveal' }])
     expect(scrollToBottom).not.toHaveBeenCalled()
   })
 
