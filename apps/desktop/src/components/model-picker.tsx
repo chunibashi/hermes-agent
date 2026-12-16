@@ -18,12 +18,14 @@ import { useStore } from '@nanostores/react'
 import { useQuery } from '@tanstack/react-query'
 import { type ReactElement, useMemo, useRef, useState } from 'react'
 
+import { ExpiredProviderLabel, splitExpiredProviders } from '@/components/expired-provider'
 import { useI18n } from '@/i18n'
 import {
   catalogProviderMatches,
   compareCatalogProviders,
   findCatalogProvider,
   modelOptionsQueryKey,
+  modelSetupOwner,
   requestModelOptions
 } from '@/lib/model-options'
 import { currentPickerSelection } from '@/lib/model-status-label'
@@ -44,14 +46,14 @@ import { $favoriteModels, isFavorite, setFavoriteModels, toggleFavorite } from '
 import type { LocalModelLoadProgress, LocalRuntimeJob } from '@/types/hermes'
 
 import type { HermesGateway } from '../hermes'
-import { startManualOnboarding } from '../store/onboarding'
+import { startManualOnboarding, startManualProviderOAuth } from '../store/onboarding'
 
 import { InlineNotice } from './notifications'
 import { ProviderStatusChip } from './provider-status-chip'
 import { PersistentUsageHeading } from './provider-usage-heading'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from './ui/command'
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from './ui/command'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog'
 import { HighlightMatches } from './ui/highlight-matches'
 import { Skeleton } from './ui/skeleton'
@@ -220,19 +222,22 @@ export function ModelPickerDialog({
   // Reuses the entire onboarding flow (OAuth rows, API-key form, device-code,
   // model-confirm) instead of duplicating provider UI here. Closes the picker
   // so the onboarding overlay isn't rendered underneath it.
+  const openProviderSetup = (slug?: string) => {
+    const target = modelSetupOwner(ownerConnectionId, profile, setupProfile)
+    const scope = ownerConnectionId === undefined ? target.profile : target
+
+    if (slug === undefined) {
+      startManualOnboarding(undefined, scope)
+    } else {
+      startManualProviderOAuth(slug, scope)
+    }
+
+    onOpenChange(false)
+  }
+
   const enterSlug = () => {
     setSlugEntry(true)
     searchRef.current?.focus()
-  }
-
-  const ownerProfile = setupProfile ?? profile
-
-  const addProvider = () => {
-    startManualOnboarding(
-      undefined,
-      ownerConnectionId !== undefined ? { connectionId: ownerConnectionId, profile: ownerProfile } : ownerProfile
-    )
-    onOpenChange(false)
   }
 
   return (
@@ -273,6 +278,7 @@ export function ModelPickerDialog({
               loading={loading}
               loadingModels={loadingModels}
               offerCustom={slugEntry}
+              onReauth={openProviderSetup}
               onSelectCustomModel={selectCustomModel}
               onSelectModel={selectModel}
               owner={owner}
@@ -286,7 +292,7 @@ export function ModelPickerDialog({
           <Button className="mr-auto" onClick={enterSlug} variant="ghost">
             {copy.addCustomModelAction}
           </Button>
-          <Button onClick={addProvider} variant="ghost">
+          <Button onClick={() => openProviderSetup()} variant="ghost">
             {copy.addProvider}
           </Button>
           <Button onClick={() => onOpenChange(false)} variant="outline">
@@ -307,9 +313,10 @@ function ModelResults({
   currentProvider,
   downloads,
   loadingModels,
+  onReauth,
+  onSelectModel,
   onSelectCustomModel,
   offerCustom,
-  onSelectModel,
   search
 }: {
   owner: LocalModelsOwner
@@ -320,10 +327,11 @@ function ModelResults({
   currentProvider: string
   downloads: { jobId: string; target: string }[]
   loadingModels: Record<string, LocalModelLoadProgress>
+  onReauth: (provider: string) => void
+  onSelectModel: (provider: ModelOptionProvider, model: string) => void
   onSelectCustomModel: (provider: ModelOptionProvider, model: string) => void
   /** Offer the typed id as a custom model even while catalog rows match. */
   offerCustom: boolean
-  onSelectModel: (provider: ModelOptionProvider, model: string) => void
   search: string
 }): ReactElement {
   const { t } = useI18n()
@@ -371,7 +379,8 @@ function ModelResults({
   // mid-session.
   const localModelsShown = localModelsSelectable()
 
-  const configured = providers
+  const { available, expired } = splitExpiredProviders(providers, q)
+  const configured = available
     .filter(p => (p.models ?? []).length > 0 && (localModelsShown || p.slug !== LOCAL_PROVIDER_SLUG))
     // The current provider stays on top (its row is where Enter lands); then Nous, then by name.
     .sort(
@@ -386,20 +395,19 @@ function ModelResults({
   const visibleDownloads = downloads.filter(job => !q || foldIncludes(job.target || '', q))
   const hasLocalGroup = configured.some(p => p.slug === LOCAL_PROVIDER_SLUG)
 
-  const hasMatches = configured.some(p => (p.models ?? []).length > 0 || visibleDownloads.length > 0)
+  const groups = configured.map(provider => {
+    // Empty query: the backend's curated order, verbatim (it already leads a
+    // window plan with its featured picks).
+    let models = rankModels(provider, provider.models ?? [])
 
-  // A typed id nothing lists: one row per configured provider, current
-  // provider first, so the slug is one Enter away and remembered afterwards.
-  // While the query still matches catalog rows the section stays out of the
-  // way unless the user asked for it via "Add custom model…".
-  const customSlug = offerCustom || !hasMatches ? customModelCandidate(search, configured) : null
+    // Remove favorites from regular groups — they are shown in the Favorites
+    // section at the top instead. Only when not searching.
+    if (!q && favorites && favorites.size > 0) {
+      models = models.filter(m => !isFavorite(favorites, provider.slug, m))
+    }
 
-  const customProviders = customSlug
-    ? [...configured].sort(
-        (a, b) =>
-          Number(catalogProviderMatches(b, currentProvider)) - Number(catalogProviderMatches(a, currentProvider))
-      )
-    : []
+    return { provider, models, downloads: provider.slug === LOCAL_PROVIDER_SLUG ? visibleDownloads : [] }
+  })
 
   // Compute cross-provider favorite entries, only when not searching.
   const favoriteModels: { provider: ModelOptionProvider; model: string }[] = []
@@ -431,8 +439,30 @@ function ModelResults({
     setFavoriteModels(toggleFavorite($favoriteModels.get(), provider.slug, model))
   }
 
+  const hasGroups = groups.some(g => g.models.length > 0 || g.downloads.length > 0)
+  const hasMatches = expired.length > 0 || hasGroups || favoriteModels.length > 0
+
+  // A typed id nothing lists: one row per configured provider, current
+  // provider first, so the slug is one Enter away and remembered afterwards.
+  // While the query still matches catalog rows the section stays out of the
+  // way unless the user asked for it via "Add custom model…".
+  const customSlug = offerCustom || !hasMatches ? customModelCandidate(search, configured) : null
+
+  const customProviders = customSlug
+    ? [...configured].sort(
+        (a, b) =>
+          Number(catalogProviderMatches(b, currentProvider)) - Number(catalogProviderMatches(a, currentProvider))
+      )
+    : []
+
   return (
     <>
+      {expired.map(provider => (
+        <CommandItem key={provider.slug} onSelect={() => onReauth(provider.slug)} value={`reauth:${provider.slug}`}>
+          <ExpiredProviderLabel provider={provider} />
+        </CommandItem>
+      ))}
+      {expired.length > 0 && (hasGroups || customProviders.length > 0) && <CommandSeparator alwaysRender className="mx-0 my-1" />}
       {/* ⭐ Favorites group — cross-provider, shown only when not searching */}
       {!q && favoriteModels.length > 0 && (
         <CommandGroup heading={`★ ${copy.favorites ?? 'Favorites'}`}>
@@ -481,19 +511,7 @@ function ModelResults({
         </CommandGroup>
       )}
 
-      {configured.map(provider => {
-        // Empty query: the backend's curated order, verbatim.
-        // Preserve the backend's curated order — filter in place, no re-sort;
-        // rank with the shared fuzzyRank when searching (web/TUI parity).
-        let models = rankModels(provider, provider.models ?? [])
-        const groupDownloads = provider.slug === LOCAL_PROVIDER_SLUG ? visibleDownloads : []
-
-        // Remove favorites from regular groups — they are shown in the Favorites
-        // section at the top instead. Only when not searching.
-        if (!q && favorites && favorites.size > 0) {
-          models = models.filter(m => !isFavorite(favorites, provider.slug, m))
-        }
-
+      {groups.map(({ provider, models, downloads: groupDownloads }) => {
         if (models.length === 0 && groupDownloads.length === 0) {
           return null
         }

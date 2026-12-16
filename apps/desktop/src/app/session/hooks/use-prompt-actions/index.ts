@@ -13,6 +13,7 @@ import { sanitizeComposerInput } from '@/lib/composer-input-sanitize'
 import { triggerHaptic } from '@/lib/haptics'
 import { isGatewayStagedKind, isMediaAttachmentKind } from '@/lib/media-attachments'
 import { setMutableRef } from '@/lib/mutable-ref'
+import { assertOwnerSttEnabled } from '@/lib/stt-gate'
 import { normalize } from '@/lib/text'
 import type { VoiceAside } from '@/lib/voice-aside'
 import { transcribeAudioClientDirect } from '@/lib/voice-client-direct'
@@ -813,9 +814,12 @@ export function usePromptActions({
 
   const transcribeVoiceAudio = useCallback(
     async (audio: Blob, owner?: ResolvedOwner) => {
-      if (!sttEnabled) {
+      if (!owner && !sttEnabled) {
         throw new Error(copy.sttDisabled)
       }
+
+      // The recording's own agent decides, read fresh for this take (fails closed).
+      await assertOwnerSttEnabled(owner, copy)
 
       // Client-direct first: mic audio goes straight to the profile's STT
       // provider (config + key fetched from the connected gateway), cutting
@@ -836,7 +840,7 @@ export function usePromptActions({
 
       return result.transcript
     },
-    [copy.sttDisabled, sttEnabled]
+    [copy, sttEnabled]
   )
 
   // One Stop of one chat. Its Retry is bound to that chat: clicked after switching chats, it must not
