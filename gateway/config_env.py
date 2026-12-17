@@ -7,6 +7,7 @@ copy the values into ``extra``" — declared by each platform plugin as ``Platfo
 msgraph_webhook, relay) keep their small functions here.
 """
 
+import contextlib
 import copy
 import logging
 import os
