@@ -10,6 +10,7 @@ import { attachmentPathNeedsUpload } from '@/lib/attachment-upload-policy'
 import { type ChatMessage, textPart } from '@/lib/chat-messages'
 import { isSlashCommandText, pathLabel } from '@/lib/chat-runtime'
 import { sanitizeComposerInput } from '@/lib/composer-input-sanitize'
+import { rejectsSlashAttachments } from '@/lib/desktop-slash-commands'
 import { triggerHaptic } from '@/lib/haptics'
 import { isGatewayStagedKind, isMediaAttachmentKind } from '@/lib/media-attachments'
 import { setMutableRef } from '@/lib/mutable-ref'
@@ -205,9 +206,10 @@ export async function uploadComposerAttachment(
   // Edit-message drops bypass the main composer store, so also resolve their
   // source descriptor here. Absence means an older browser backend/native file
   // and retains the existing byte-upload rules.
-  const stagedUpload = attachment.kind === 'file'
-    ? attachment.stagedUpload ?? window.hermesDesktop?.getStagedFileForAttach?.(path)
-    : undefined
+  const stagedUpload =
+    attachment.kind === 'file'
+      ? (attachment.stagedUpload ?? window.hermesDesktop?.getStagedFileForAttach?.(path))
+      : undefined
 
   if (stagedUpload && stagedUpload.path !== path) {
     throw new Error(`Could not attach ${label}: staged source changed; select the file again`)
@@ -767,6 +769,7 @@ export function usePromptActions({
     selectedStoredSessionIdRef,
     startFreshSessionDraft,
     submitPromptText,
+    syncAttachmentsForSubmit,
     updateSessionState
   })
 
@@ -792,19 +795,21 @@ export function usePromptActions({
       }
 
       if (isSlashCommandText(visibleText)) {
+        if (attachments.length && rejectsSlashAttachments(visibleText)) {
+          notify({
+            kind: 'warning',
+            title: copy.slashCommandIgnoredTitle,
+            message: copy.slashCommandIgnoredBody
+          })
+
+          return false
+        }
+
         triggerHaptic('selection')
 
         // Forward the explicit target (background queue drain, tile) — dropping
         // it ran the command against whatever chat happened to be in front.
-        // Attachments ride the command: runSlash's resolved skill/send payload
-        // submits with the composer's attachments (or the explicit ones carried
-        // in from a queue drain / tile submit).
-        await executeSlashCommand(visibleText, {
-          ...(options?.sessionId ? { sessionId: options.sessionId } : {}),
-          ...(options?.attachments?.length ? { attachments: options.attachments } : {})
-        })
-
-        return true
+        return await executeSlashCommand(visibleText, { ...options, attachments })
       }
 
       return await submitPromptText(rawText, options)

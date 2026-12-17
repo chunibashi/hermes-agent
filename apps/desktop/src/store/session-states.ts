@@ -21,6 +21,7 @@ import { atom, computed } from 'nanostores'
 
 import { ambientOwnerConnectionId, setSessionOwnerResolver } from '@/api/client'
 import { routeSessionId } from '@/app/routes'
+import type { SubmitTextOptions } from '@/app/session/hooks/use-prompt-actions/utils'
 import type { ClientSessionState } from '@/app/types'
 import { findGroupOfPane } from '@/components/pane-shell/tree/model'
 import {
@@ -41,7 +42,6 @@ import { readJson, writeJson } from '@/lib/storage'
 import type { SessionInfo } from '@/types/hermes'
 
 import { dropAgentSidebarPreferences, migrateAgentSidebarPreferences } from './agent-sidebar-preferences'
-import type { ComposerAttachment } from './composer'
 import { dropQueuedLaunchPicksForProfile, migrateQueuedLaunchPicksForProfile } from './composer-queued-pick'
 import { dropStatusDrawersForProfile, migrateStatusDrawersForProfile } from './composer-status-drawer'
 import { registryConnectionKind } from './connection-registry-state'
@@ -2083,13 +2083,7 @@ export interface SessionTileDelegate {
   branchSessionAtMessage(storedId: string, runtimeId: string, messageId: string, row?: null | number): Promise<boolean>
   /** Delete a stored session (the sidebar's delete, incl. tile cleanup). */
   deleteSession(storedSessionId: string): Promise<void>
-  /** Run a slash command against a tile's session (app-level effects — e.g.
-   *  branch/handoff — act on the main surface, as they should). */
-  executeSlash(
-    rawCommand: string,
-    sessionId: string,
-    options?: { typed?: boolean; attachments?: ComposerAttachment[] }
-  ): Promise<void>
+  executeSlash(command: string, id: string, options?: SubmitTextOptions & { typed?: boolean }): Promise<boolean | void>
   /** Interrupt a tile's running turn. */
   interruptSession(runtimeId: string): Promise<void>
   switchSessionModel?(runtimeId: string, model: string, provider: string): Promise<boolean>

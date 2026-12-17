@@ -414,6 +414,8 @@ async def prepare_history(authority, ref):
     from gateway.session_resume_executor import resume_offload
     target = await resume_offload(transcript_target, authority, ref)
     store = authority_persistence(authority)
+    from gateway.reply_delivery import reconcile_local_replies
+    await store.aio.call(reconcile_local_replies, store, target)
     return target, await store.aio.call(display_rows, store, target)
 
 
@@ -508,6 +510,8 @@ def reopen_local_session(authority, ref):
         return
     store = authority_persistence(authority)
     target = store.bindings.receipt(ref.session_id).current_target
+    from gateway.reply_delivery import reconcile_local_replies
+    reconcile_local_replies(store, target)
     row = store.sessions.get(target)
     if row is not None and row.end_reason is not None:
         store.sessions.reopen(target)

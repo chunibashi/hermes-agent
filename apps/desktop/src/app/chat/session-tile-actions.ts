@@ -17,6 +17,7 @@ import type { WorkspaceMode } from '@/contrib/types'
 import { useI18n } from '@/i18n'
 import { type ChatMessage, textPart } from '@/lib/chat-messages'
 import { isSlashCommandText } from '@/lib/chat-runtime'
+import { rejectsSlashAttachments } from '@/lib/desktop-slash-commands'
 import { triggerHaptic } from '@/lib/haptics'
 import { isGatewayStagedKind } from '@/lib/media-attachments'
 import type { VoiceAside } from '@/lib/voice-aside'
@@ -342,20 +343,37 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
       listTileSession(visibleText)
 
       if (isSlashCommandText(visibleText)) {
+        if (attachments.length && rejectsSlashAttachments(visibleText)) {
+          notify({
+            kind: 'warning',
+            title: copy.slashCommandIgnoredTitle,
+            message: copy.slashCommandIgnoredBody
+          })
+
+          return false
+        }
+
         triggerHaptic('selection')
-        // Attachments ride the command — forward them so the tile's resolved
-        // skill/send payload submits with the media (queue drains hand them
-        // over explicitly; the composer path reads the tile attachment store).
-        await sessionTileDelegate()?.executeSlash(visibleText, runtimeIdRef.current, {
-          ...(attachments.length ? { attachments } : {})
+        const delegate = sessionTileDelegate()
+
+        if (!delegate) {
+          return false
+        }
+
+        const accepted = await delegate.executeSlash(visibleText, runtimeIdRef.current, {
+          ...options,
+          attachments,
+          storedSessionId: storedIdRef.current,
+          submitSlashPrompt: submitPromptText,
+          syncSlashAttachments: syncAttachmentsForSubmit
         })
 
-        return true
+        return accepted !== false
       }
 
       return await submitPromptText(rawText, options)
     },
-    [copy, listTileSession, scope.attachments.$attachments, submitPromptText]
+    [copy, listTileSession, scope.attachments.$attachments, submitPromptText, syncAttachmentsForSubmit]
   )
 
   const cancelRun = useCallback(async () => {
