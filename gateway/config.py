@@ -491,7 +491,7 @@ class SessionResetPolicy:
             for f in fields(cls) if f.name not in ("notify", "notify_exclude_platforms")
         }
         return cls(
-            notify=_coerce_bool(data.get("notify"), True),
+            notify=_gateway_bool(data.get("notify"), True),
             notify_exclude_platforms=tuple(exclude) if exclude is not None else ("api_server", "webhook"),
             **plain,
         )
