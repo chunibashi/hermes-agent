@@ -508,11 +508,11 @@ export function useGatewayBoot({
 
     const wakeRecovery = createWakeRecovery({
       canProbe: () => !cancelled && bootCompleted && gatewayOpen() && !$gatewaySwitching.get(),
-      canReconnect: () => !cancelled && !primaryReauth.getError() && !gatewayOpen() && !$gatewaySwitching.get(),
+      canReconnect: source => !cancelled && (source === 'manual' || !gateway.signedOut) && !primaryReauth.getError() && !gatewayOpen() && !$gatewaySwitching.get(),
       getWorkingSessionCount: () => $workingSessionIds.get().length,
       onReprobeForceClose: () => {
         ownCloseReason = 'timeout'
-        gateway.close()
+        gateway.close('wake re-probe: liveness force-close')
       },
       probe: () => probeGatewayLiveness(gateway)
     })
@@ -724,7 +724,7 @@ export function useGatewayBoot({
     function scheduleReconnect(manual?: { profile: string; activationEpoch: number }) {
       if (
         cancelled ||
-        primaryReauth.getError() ||
+        gateway.signedOut || primaryReauth.getError() ||
         wakeRecovery.isReconnecting() ||
         reconnectTimer !== null ||
         gatewayOpen() ||
@@ -773,7 +773,7 @@ export function useGatewayBoot({
 
       if (outcome.status === 'dead' && wakeRecovery.consumeForceClose(outcome.token)) {
         ownCloseReason = 'timeout'
-        gateway.close()
+        gateway.close('wake probe: liveness force-close')
       }
     }
 
@@ -922,7 +922,7 @@ export function useGatewayBoot({
       primaryReauth.clear()
       wakeRecovery.noteRouteChange()
       ownCloseReason = 'manual'
-      gateway.close()
+      gateway.close('route change: primary profile moved')
       clearReconnectTimer()
       resetReconnectBackoff()
 
@@ -986,7 +986,7 @@ export function useGatewayBoot({
         primaryReauth.clear()
         bootFailed = false
 
-        gateway.close()
+        gateway.close('route change: gateway switch')
         // The primary mode is changing, but registered v2 sources remain
         // independent gateways. Retire only legacy profile sockets whose
         // routing follows connection.json; closing every secondary here
@@ -1187,7 +1187,7 @@ export function useGatewayBoot({
     if (survivor && !adoptedFromHmr) {
       // Parked socket died between edits (e.g. backend restart) — release it.
       try {
-        survivor.gateway.close()
+        survivor.gateway.close('dev reload: stale parked socket')
       } catch {
         // ignore
       }
@@ -1445,7 +1445,7 @@ export function useGatewayBoot({
           }
         }
 
-        activeGateway()?.close()
+        activeGateway()?.close('manual reconnect: active route revalidated')
 
         if (!(await ensureActiveGatewayOpen({ explicit: true }))) {
           throw new Error('Hermes gateway is not connected')
@@ -1477,7 +1477,7 @@ export function useGatewayBoot({
         }
 
         ownCloseReason = 'manual'
-        gateway.close()
+        gateway.close('manual reconnect')
         clearReconnectTimer()
         resetReconnectBackoff()
         await attemptReconnect(manualTarget, 'manual', { forceRevalidate: options?.forceRevalidate })
@@ -1494,7 +1494,7 @@ export function useGatewayBoot({
 
         if (wakeRecovery.consumeForceClose(outcome.token)) {
           ownCloseReason = 'manual'
-          gateway.close()
+          gateway.close('manual reconnect: liveness force-close')
         } else if (!wakeRecovery.isRouteCurrent(outcome.token) || gatewayOpen()) {
           return
         }
@@ -2021,8 +2021,8 @@ export function useGatewayBoot({
         return
       }
 
-      closeSecondaryGateways()
-      gateway.close()
+      closeSecondaryGateways('boot effect cleanup (retry or unmount)')
+      gateway.close('boot effect cleanup (retry or unmount)')
       publish(null)
       callbacksRef.current.onGatewayReady(null)
       setPrimaryGateway(null)
