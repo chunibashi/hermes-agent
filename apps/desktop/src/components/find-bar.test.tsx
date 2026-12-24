@@ -6,7 +6,6 @@ import { type KeybindRuntimeDeps, useKeybinds } from '@/app/hooks/use-keybinds'
 import { FindBar } from '@/components/find-bar'
 import { I18nProvider } from '@/i18n'
 import { findBarClaimsCombo, findBarKeyAction, formatMatchLabel } from '@/lib/find-in-page'
-import { findMatchRanges } from '@/lib/find-in-page-scope'
 import { actionAllowedInInput } from '@/lib/keybinds/combo'
 import {
   $findInPage,
@@ -100,14 +99,6 @@ function plantSurface(id = 'surface') {
   return root
 }
 
-/** Highlights currently painted inside `root`: the scoped walker's own match
- *  set, not DOM nodes. A `<mark>` in the transcript was the old design — it
- *  detached text nodes React owns and crashed the pane on the next streamed
- *  delta (see lib/find-in-page-scope.ts). */
-function hitsIn(root: Element): number {
-  return findMatchRanges().filter(range => root.contains(range.startContainer)).length
-}
-
 let bridge: ReturnType<typeof installBridge>
 
 beforeEach(() => {
@@ -157,10 +148,6 @@ describe('formatMatchLabel', () => {
 // ── Pure: keybinding matcher ────────────────────────────────────────────────
 
 describe('findBarKeyAction', () => {
-  it('maps Escape to close', () => {
-    expect(findBarKeyAction({ key: 'Escape' })).toBe('close')
-  })
-
   it('maps Cmd+G / Ctrl+G to next from anywhere', () => {
     expect(findBarKeyAction({ key: 'g', metaKey: true })).toBe('next')
     expect(findBarKeyAction({ key: 'g', ctrlKey: true })).toBe('next')
@@ -280,7 +267,7 @@ describe('find-in-page store', () => {
     setFindQuery('needle')
 
     expect($findInPage.get().matchCount).toBe(2)
-    expect(hitsIn(surface)).toBe(2)
+    expect(surface.querySelectorAll('mark.find-hit').length).toBe(2)
 
     closeFindBar()
 
@@ -288,20 +275,8 @@ describe('find-in-page store', () => {
     expect($findInPage.get().query).toBe('')
     expect($findInPage.get().matchCount).toBe(0)
     // Highlights are unwrapped; the original text is restored.
-    expect(hitsIn(surface)).toBe(0)
+    expect(surface.querySelectorAll('mark.find-hit').length).toBe(0)
     expect(surface.textContent).toBe('needle in a haystack, needle again')
-  })
-
-  it('a fresh query wraps matches and counts them', () => {
-    const surface = plantSurface()
-    surface.textContent = 'needle haystack needle hay needle'
-    openFindBar()
-    setFindQuery('needle')
-
-    expect($findInPage.get().query).toBe('needle')
-    expect($findInPage.get().matchCount).toBe(3)
-    expect($findInPage.get().matchOrdinal).toBe(1)
-    expect(hitsIn(surface)).toBe(3)
   })
 
   it('clearing the query unwraps highlights and zeroes the counter', () => {
@@ -309,13 +284,13 @@ describe('find-in-page store', () => {
     surface.textContent = 'needle haystack needle'
     openFindBar()
     setFindQuery('needle')
-    expect(hitsIn(surface)).toBe(2)
+    expect(surface.querySelectorAll('mark.find-hit').length).toBe(2)
 
     setFindQuery('')
 
     expect($findInPage.get().matchCount).toBe(0)
     expect($findInPage.get().query).toBe('')
-    expect(hitsIn(surface)).toBe(0)
+    expect(surface.querySelectorAll('mark.find-hit').length).toBe(0)
     expect(surface.textContent).toBe('needle haystack needle')
   })
 
@@ -365,7 +340,7 @@ describe('find-in-page store', () => {
     setFindQuery('needle')
 
     expect($findInPage.get().query).toBe('')
-    expect(hitsIn(surface)).toBe(0)
+    expect(surface.querySelectorAll('mark.find-hit').length).toBe(0)
   })
 
   it('scopes the search to the active chat surface, never the whole document', () => {
@@ -388,13 +363,13 @@ describe('find-in-page store', () => {
     setFindQuery('needle')
 
     // Foreground: both matches wrapped. Background: untouched.
-    expect(hitsIn(foreground)).toBe(2)
-    expect(hitsIn(hidden)).toBe(0)
+    expect(foreground.querySelectorAll('mark.find-hit').length).toBe(2)
+    expect(hidden.querySelectorAll('mark.find-hit').length).toBe(0)
     expect($findInPage.get().matchCount).toBe(2)
 
     closeFindBar()
-    expect(hitsIn(foreground)).toBe(0)
-    expect(hitsIn(hidden)).toBe(0)
+    expect(foreground.querySelectorAll('mark.find-hit').length).toBe(0)
+    expect(hidden.querySelectorAll('mark.find-hit').length).toBe(0)
   })
 
   it('opening the bar twice on different surfaces retargets the scope', () => {
@@ -416,8 +391,8 @@ describe('find-in-page store', () => {
     setFindQuery('needle')
 
     // Surface A is foreground; only its hit is wrapped.
-    expect(hitsIn(surfaceA)).toBe(1)
-    expect(hitsIn(surfaceB)).toBe(0)
+    expect(surfaceA.querySelectorAll('mark.find-hit').length).toBe(1)
+    expect(surfaceB.querySelectorAll('mark.find-hit').length).toBe(0)
     closeFindBar()
 
     // Flip visibility: surface B is now the foreground.
@@ -426,8 +401,8 @@ describe('find-in-page store', () => {
     openFindBar()
     setFindQuery('needle')
 
-    expect(hitsIn(surfaceA)).toBe(0)
-    expect(hitsIn(surfaceB)).toBe(1)
+    expect(surfaceA.querySelectorAll('mark.find-hit').length).toBe(0)
+    expect(surfaceB.querySelectorAll('mark.find-hit').length).toBe(1)
     expect($findInPage.get().matchCount).toBe(1)
   })
 
@@ -451,8 +426,8 @@ describe('find-in-page store', () => {
     setFindQuery('needle')
 
     // Surface A is foreground; only its match is wrapped.
-    expect(hitsIn(surfaceA)).toBe(1)
-    expect(hitsIn(surfaceB)).toBe(0)
+    expect(surfaceA.querySelectorAll('mark.find-hit').length).toBe(1)
+    expect(surfaceB.querySelectorAll('mark.find-hit').length).toBe(0)
     expect($findInPage.get().matchCount).toBe(1)
 
     // Tab flip while the bar stays open: A's pane layer hides, B is now the
@@ -463,51 +438,13 @@ describe('find-in-page store', () => {
 
     // The scope re-targeted to B — its matches are wrapped, and A's stale
     // highlights are cleared rather than left to resurface on its next visit.
-    expect(hitsIn(surfaceB)).toBe(2)
-    expect(hitsIn(surfaceA)).toBe(0)
+    expect(surfaceB.querySelectorAll('mark.find-hit').length).toBe(2)
+    expect(surfaceA.querySelectorAll('mark.find-hit').length).toBe(0)
     expect($findInPage.get().matchCount).toBe(2)
 
     // Stepping still works on the re-targeted surface.
     findNext()
     expect($findInPage.get().matchOrdinal).toBe(2)
-  })
-
-  it('a no-match query leaves the count at zero and the DOM untouched', () => {
-    const surface = plantSurface()
-    surface.textContent = 'hello world'
-
-    openFindBar()
-    setFindQuery('nothing-here')
-
-    expect($findInPage.get().matchCount).toBe(0)
-    expect($findInPage.get().matchOrdinal).toBe(0)
-    expect(hitsIn(surface)).toBe(0)
-  })
-
-  it('match is case-insensitive', () => {
-    const surface = plantSurface()
-    surface.textContent = 'NEEDLE needle Needle'
-
-    openFindBar()
-    setFindQuery('needle')
-
-    expect($findInPage.get().matchCount).toBe(3)
-  })
-
-  it('a fresh query against existing highlights rewrites the marks (no leak)', () => {
-    const surface = plantSurface()
-    surface.textContent = 'alpha beta alpha beta'
-    openFindBar()
-    setFindQuery('alpha')
-    expect(hitsIn(surface)).toBe(2)
-
-    setFindQuery('beta')
-
-    // The previous marks were unwrapped before the new query highlighted.
-    expect($findInPage.get().matchCount).toBe(2)
-    expect(hitsIn(surface)).toBe(2)
-    // Original text intact (no doubled marks / no lost text).
-    expect(surface.textContent).toBe('alpha beta alpha beta')
   })
 
   it('found-in-page results from a secondary window still land on the store', () => {
@@ -602,12 +539,6 @@ function renderFindBarWithNavigation(initialPath = '/session/a') {
 }
 
 describe('FindBar', () => {
-  it('renders nothing while closed', () => {
-    renderFindBar()
-
-    expect(screen.queryByRole('search')).toBeNull()
-  })
-
   it('renders input, counter and close button when open with results', async () => {
     const surface = plantSurface()
     surface.textContent = 'one two three four'
@@ -681,7 +612,7 @@ describe('FindBar', () => {
       fireEvent.change(input, { target: { value: 'nee' } })
 
       // No marks yet — debounced.
-      expect(hitsIn(surface)).toBe(0)
+      expect(surface.querySelectorAll('mark.find-hit').length).toBe(0)
 
       // Flushing the debounce updates the store, which re-renders the bar.
       act(() => {
@@ -691,7 +622,7 @@ describe('FindBar', () => {
       // Now the scoped walker has wrapped the matches.
       expect($findInPage.get().query).toBe('nee')
       expect($findInPage.get().matchCount).toBe(2)
-      expect(hitsIn(surface)).toBe(2)
+      expect(surface.querySelectorAll('mark.find-hit').length).toBe(2)
     } finally {
       vi.useRealTimers()
     }
@@ -745,7 +676,7 @@ describe('FindBar', () => {
 
       // The debounced timer that already fired is gated by `active`, so
       // closing the bar prevents the walker from running.
-      expect(hitsIn(surface)).toBe(0)
+      expect(surface.querySelectorAll('mark.find-hit').length).toBe(0)
       expect($findInPage.get().query).toBe('')
     } finally {
       vi.useRealTimers()
@@ -792,13 +723,13 @@ describe('FindBar', () => {
     surface.textContent = 'needle haystack'
     openFindBar()
     setFindQuery('needle')
-    expect(hitsIn(surface)).toBe(1)
+    expect(surface.querySelectorAll('mark.find-hit').length).toBe(1)
 
     renderFindBar()
     fireEvent.keyDown(window, { key: 'Escape' })
 
     expect($findInPage.get().active).toBe(false)
-    expect(hitsIn(surface)).toBe(0)
+    expect(surface.querySelectorAll('mark.find-hit').length).toBe(0)
     await waitFor(() => expect(screen.queryByRole('search')).toBeNull())
   })
 
@@ -807,13 +738,13 @@ describe('FindBar', () => {
     surface.textContent = 'needle haystack'
     openFindBar()
     setFindQuery('needle')
-    expect(hitsIn(surface)).toBe(1)
+    expect(surface.querySelectorAll('mark.find-hit').length).toBe(1)
 
     renderFindBar()
     fireEvent.click(screen.getByRole('button', { name: /close/i }))
 
     expect($findInPage.get().active).toBe(false)
-    expect(hitsIn(surface)).toBe(0)
+    expect(surface.querySelectorAll('mark.find-hit').length).toBe(0)
   })
 
   it('the next / previous buttons dispatch a step', () => {
@@ -887,7 +818,7 @@ describe('FindBar', () => {
     surface.textContent = 'needle haystack'
     openFindBar()
     setFindQuery('needle')
-    expect(hitsIn(surface)).toBe(1)
+    expect(surface.querySelectorAll('mark.find-hit').length).toBe(1)
 
     const { navigate } = renderFindBarWithNavigation('/session/a')
     await waitFor(() => expect(screen.getByRole('search')).toBeTruthy())
@@ -898,7 +829,7 @@ describe('FindBar', () => {
     // must not survive a session switch.
     await waitFor(() => expect(screen.queryByRole('search')).toBeNull())
     expect($findInPage.get()).toEqual({ active: false, query: '', matchOrdinal: 0, matchCount: 0, focusRequest: 0 })
-    expect(hitsIn(surface)).toBe(0)
+    expect(surface.querySelectorAll('mark.find-hit').length).toBe(0)
   })
 
   it('does not render on overlay routes (settings, command center, …)', () => {

@@ -48,6 +48,7 @@ export function createClientSessionState(
     streamId: null,
     sawAssistantPayload: false,
     adoptedRunningTurn: false,
+    deferredBatchPrompt: false,
     pendingBranchGroup: null,
     interrupted: false,
     interimBoundaryPending: false,
@@ -554,6 +555,7 @@ function userRuntimeMessage(
         ...reactionMeta,
         ...timelineMeta,
         ...submissionMeta(message),
+        ...(message.legacyProcessNotice ? { legacyProcessNotice: true } : {}),
         ...(message.replyTo ? { replyTo: message.replyTo } : {})
       }
     }
