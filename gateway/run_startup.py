@@ -1268,20 +1268,22 @@ class GatewayStartupMixin:
         assistant row into its predecessor and drop ``display_kind``, which would make a
         failed-turn boundary look like an ordinary reply. Routes exactly like ``load_transcript``
         (reroute map, then the durable compression tip) so this reads the same physical transcript
-        the settle boundary was written to."""
+        the settle boundary was written to.
+        """
         import contextlib
+        from persistence.conversation.messages import ConversationRequest
         resolved = session_id
         with contextlib.suppress(Exception):
             resolved = self.session_store._follow_reroutes(resolved)
-        db = self.session_store._db_for_session_id(resolved)
-        if db is None:
+        store = self.session_store._persistence_for_session_id(resolved)
+        if store is None:
             return None
         with contextlib.suppress(Exception):
-            resolved = db.get_compression_tip(resolved) or resolved
-            row = db._read_one(
-                "SELECT display_kind FROM messages WHERE session_id = ? AND active = 1 "
-                "ORDER BY id DESC LIMIT 1", (resolved,))
-            return row["display_kind"] if row is not None else None
+            resolved = store.lineage.tip(resolved) or resolved
+        with contextlib.suppress(Exception):
+            rows = store.messages.read_conversation(
+                resolved, ConversationRequest(repair_alternation=False))
+            return rows[-1].display_kind if rows else None
         return None
 
     def _crash_left_reply(
