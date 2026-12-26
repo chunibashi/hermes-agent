@@ -50,7 +50,12 @@ function proseLineCount(body: string): number {
   return body.split('\n').filter(line => {
     const trimmed = line.trim()
 
-    return Boolean(trimmed) && /^[A-Za-z0-9"'`*-]/.test(trimmed)
+    // LOCAL: a TSV data row is structured data, not prose (mirrors markdown-code.ts).
+    if (!trimmed || /\t/.test(trimmed)) {
+      return false
+    }
+
+    return /^[A-Za-z0-9"'`*-]/.test(trimmed)
   }).length
 }
 
