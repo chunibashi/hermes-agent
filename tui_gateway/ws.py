@@ -45,13 +45,43 @@ _dashboard_client_touch_pending: set = set()
 # whole call: encoded inline on the event loop, one big reply froze every peer's writes, Discord's
 # heartbeat and both dispatch lanes together (measured live 2026-11-16: ~90s of `json.dumps` in the
 # reply path, `message.react` frames never even read before the client's 60s deadline, and the
-# reaction write landing 1.4s AFTER the desktop rolled it back). A reply is therefore encoded on this
-# dedicated pool instead of the loop's own thread. It is deliberately NOT `asyncio.to_thread`: that
-# shares the executor a turn's tool work saturates, so a busy turn would queue every reply. No size
-# probe decides this — measuring a frame's size means serializing it — and one thread hop costs
-# microseconds against a stall measured in seconds.
+# reaction write landing 1.4s AFTER the desktop rolled it back). A LARGE reply is therefore encoded
+# on this dedicated pool instead of the loop's own thread. It is deliberately NOT `asyncio.to_thread`:
+# that shares the executor a turn's tool work saturates, so a busy turn would queue every reply.
+# A frame that is cheaply known to be small stays inline: the pool hop is a thread round trip, and a
+# burst of tiny replies lost enough ground on it to leave reads unstarted at a hang-up.
 _serialize_pool = concurrent.futures.ThreadPoolExecutor(
     max_workers=2, thread_name_prefix="ws-serialize")
+# Above this many characters a frame is encoded off the loop (``_frame_is_large``).
+_FRAME_OFFLOAD_CHARS = 8192
+
+
+def _frame_is_large(obj: Any, *, limit: int = _FRAME_OFFLOAD_CHARS, budget: int = 2048) -> bool:
+    """Cheap bound on how big ``obj`` serializes: walks at most *budget* container entries and adds
+    up string lengths. True means "large enough to encode off the loop", False "definitely small"."""
+    stack = [obj]
+    size = 0
+    seen = 0
+    while stack:
+        if seen >= budget:
+            return True  # unknown remainder: treat as large (off-loop)
+        seen += 1
+        node = stack.pop()
+        if isinstance(node, str):
+            size += len(node) + 2
+        elif isinstance(node, (bytes, bytearray)):
+            size += len(node) * 4
+        elif isinstance(node, dict):
+            for key, value in node.items():
+                size += (len(key) + 4) if isinstance(key, str) else 8
+                stack.append(value)
+        elif isinstance(node, (list, tuple, set, frozenset)):
+            stack.extend(node)
+        else:
+            size += 8
+        if size > limit:
+            return True
+    return False
 
 
 def _touch_dashboard_client_marker(path) -> None:
@@ -128,9 +158,7 @@ _WS_DISPATCH_QUEUE_MAX = 256
 # blocked, which clears an expired wait by saving the whole goal it loaded, and a client applies the
 # reply as the loop's state. Beside a later ``/loop pause`` it could undo the persisted pause and
 # repaint "active" over the pause push, so it keeps arrival order with the control writes.
-# LOCAL: resume/history are read projections too (desktop tiles re-issue them per reconnect).
-_WS_CONCURRENT_READ_METHODS = frozenset({"session.context_breakdown", "session.transcript", "session.account_usage",
-                                        "session.resume", "session.history"})
+_WS_CONCURRENT_READ_METHODS = frozenset({"session.context_breakdown", "session.transcript", "session.account_usage"})
 # Desktop's post-create burst. These qualify only on the session authority, whose handlers were read
 # as pure projections (gateway/session_ancillary.py, session_config.py, session_discovery.py,
 # session_complete_path.py, session_active_list.py); the legacy handlers are a different
@@ -221,6 +249,10 @@ _WS_ANSWER_METHODS = frozenset({"clarify.lock"})
 def _answers_open_request(req: Any) -> bool:
     from tui_gateway.server_requests import is_response_frame
     return isinstance(req, dict) and (req.get("method") in _WS_ANSWER_METHODS or is_response_frame(req))
+
+
+# LOCAL: ordered chat frames whose re-issued reads coalesce onto the projection already in flight.
+_WS_TWIN_READ_METHODS = frozenset({"session.resume", "session.history"})
 
 
 def _read_twin_key(req: Any) -> tuple[str, str, str] | None:
@@ -441,10 +473,12 @@ class WSTransport:
         return self._ws
 
     async def _serialize(self, obj: dict) -> str:
-        """``serialize_frame`` OFF the event loop (why: ``_serialize_pool``, LOCAL).
+        """Encode a frame: off the event loop when it is large (why: ``_serialize_pool``, LOCAL).
 
         The module-level name is resolved at call time so a test can pin the encoding thread.
         """
+        if not _frame_is_large(obj):
+            return serialize_frame(obj, self._peer, _log)
         return await self._loop.run_in_executor(_serialize_pool, serialize_frame, obj, self._peer, _log)
 
     async def write_async(self, obj: dict) -> bool:
@@ -918,9 +952,14 @@ class _WSDispatchLanes:
         target = connection.serving_connection(params)
         return target is not None and params.get("session_id") in getattr(target.authority, "sessions", {})
 
-    async def _run_frame(self, req: Any, method: Any, waits: set[asyncio.Task]) -> None:
+    async def _run_frame(self, req: Any, method: Any,
+                         waits: set[asyncio.Task], published: asyncio.Future | None = None,
+                         twin_key: tuple[str, str, str] | None = None) -> None:
         """One ordered frame, holding one ``held_room``. A read, or a frame for a profile still starting,
-        hands that room on and ends here, so what follows it stops waiting."""
+        hands that room on and ends here, so what follows it stops waiting.
+
+        *published* is the LOCAL twin future: a re-issued read for the same session answers from this
+        frame's reply instead of running its own projection (``_reply_twin``)."""
         handed_on = False
         try:
             if waits:
@@ -934,12 +973,23 @@ class _WSDispatchLanes:
             elif self._hold_for_profile_start(req):
                 handed_on = True
             else:
-                await self.dispatch_one(req)
+                await self.dispatch_one(req, published)
         except _SendFailed:
             self._fail()
         finally:
+            if published is not None and not published.done():
+                published.set_result(None)  # a twin answers for itself rather than waiting on this
+            if twin_key is not None:
+                self.inflight_reads.pop(twin_key, None)
             if not handed_on:
                 self.held_room.release()
+
+    def _finish_twin_frame(self, task: asyncio.Task) -> None:
+        """A coalesced frame in the ordered lane: its room comes back here, never through a lane."""
+        self.held_lanes.discard(task)
+        self.held_room.release()
+        with contextlib.suppress(asyncio.CancelledError, _SendFailed):
+            task.result()
 
     def _frame_done(self, task: asyncio.Task) -> None:
         del self.frames[task]
@@ -949,8 +999,23 @@ class _WSDispatchLanes:
 
     async def _start_frame(self, req: Any, method: Any) -> None:
         await self.bounded_park(self.held_room.acquire(), "held_room.acquire")
+        # LOCAL: a re-issued open/history for a session whose read is already in flight answers from
+        # that read's reply instead of queueing a second projection behind it. ``session.resume`` and
+        # ``session.history`` are ordered chat frames here; reads on the concurrent lane coalesce in
+        # ``_start_read``.
+        twin_key = _read_twin_key(req) if method in _WS_TWIN_READ_METHODS else None
+        twin = self.inflight_reads.get(twin_key) if twin_key is not None else None
+        if twin is not None:
+            task = asyncio.create_task(self._reply_twin(req, twin))
+            self.held_lanes.add(task)
+            task.add_done_callback(self._finish_twin_frame)
+            return
         waits, holds = self._place(req, method)
-        task = asyncio.create_task(self._run_frame(req, method, waits))
+        published: asyncio.Future | None = None
+        if twin_key is not None:
+            published = asyncio.get_running_loop().create_future()
+            self.inflight_reads[twin_key] = published
+        task = asyncio.create_task(self._run_frame(req, method, waits, published, twin_key))
         self.frames[task] = req
         self.held_lanes.add(task)
         task.add_done_callback(self._frame_done)

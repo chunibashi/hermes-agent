@@ -39,6 +39,30 @@ class Socket:
 
 
 @pytest.fixture
+def owner(monkeypatch):
+    """The socket serves a session authority with two restored chats: ``s-1`` and ``s-2``.
+
+    ``session.resume`` is an ordered chat frame on this architecture: only a chat the authority
+    holds gets its own lane instead of waiting for the whole chain."""
+    class Owner:
+        authority = type("Authority", (), {"sessions": {"s-1": object(), "s-2": object()}})()
+        actor = type("Actor", (), {"profile_id": "home"})()
+        host_scoped = False
+
+        def awaits_profile_start(self, req, held=()):
+            return None
+
+        def serving_connection(self, params):
+            return self
+
+        async def close(self):
+            pass
+
+    monkeypatch.setattr(ws_mod, "_authority_connection", lambda *a: Owner())
+    monkeypatch.setattr(server, "_skin_home_for", lambda profile_id: None)
+
+
+@pytest.fixture
 def rig(monkeypatch):
     gates, started = {}, []
 
@@ -73,7 +97,7 @@ async def settle(predicate, timeout=5.0):
 
 
 @pytest.mark.asyncio
-async def test_a_reissued_resume_shares_the_projection_in_flight(rig):
+async def test_a_reissued_resume_shares_the_projection_in_flight(rig, owner):
     sock, gates, started = rig
     gates["session.resume"] = release = asyncio.Event()
     task = asyncio.create_task(ws_mod.handle_ws(sock))
@@ -83,6 +107,8 @@ async def test_a_reissued_resume_shares_the_projection_in_flight(rig):
         sock.inbound.put_nowait(resume("second"))
         sock.inbound.put_nowait(resume("third"))
         assert await settle(lambda: sock.inbound.empty())
+        # The dispatcher holds the first frame's head start before it reaches the frames behind it.
+        await asyncio.sleep(0.2)
     finally:
         release.set()
     sock.inbound.put_nowait(None)
@@ -96,7 +122,7 @@ async def test_a_reissued_resume_shares_the_projection_in_flight(rig):
 
 
 @pytest.mark.asyncio
-async def test_a_different_session_still_gets_its_own_projection(rig):
+async def test_a_different_session_still_gets_its_own_projection(rig, owner):
     """Coalescing is per session: another chat's resume is never answered with this one's history."""
     sock, gates, started = rig
     gates["session.resume"] = release = asyncio.Event()
