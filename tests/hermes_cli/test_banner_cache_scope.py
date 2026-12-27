@@ -80,11 +80,13 @@ def test_toolset_availability_is_cached_per_scope_and_selection(monkeypatch):
     _reset(monkeypatch, "/profiles/alpha")
     calls = []
 
-    def fake_check_tool_availability(quiet=False):
-        calls.append(1)
-        return [], []
+    def fake_unavailable_among(enabled):
+        calls.append(sorted(enabled))
+        return []
 
-    monkeypatch.setattr("model_tools.check_tool_availability", fake_check_tool_availability)
+    # LOCAL: the probe seam is tools.toolset_availability.unavailable_toolsets (upstream moved it
+    # off model_tools.check_tool_availability); pin the layer that now does the walk.
+    monkeypatch.setattr("tools.toolset_availability.unavailable_toolsets", fake_unavailable_among)
 
     first = banner.compute_toolset_availability(["terminal"])
     banner.compute_toolset_availability(["terminal"])
