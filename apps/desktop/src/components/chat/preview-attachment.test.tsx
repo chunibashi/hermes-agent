@@ -10,9 +10,25 @@ const TARGET = 'C:\\Users\\kurumi\\Downloads\\malsync-auto-start-yes.user.js'
 
 // The card resolves relative/absolute paths against the session cwd; give it a
 // fixed one so the copied value is deterministic.
-vi.mock('@/app/chat/session-view', () => ({
-  useSessionView: () => ({ $cwd: atom('D:\\proj') })
-}))
+vi.mock('@/app/chat/session-view', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/app/chat/session-view')>()
+  const { createContext, useContext } = await import('react')
+  const { atom: makeAtom } = await import('nanostores')
+  const stub = {
+    $busy: makeAtom(false),
+    $cwd: makeAtom('D:\\proj'),
+    $messages: makeAtom([]),
+    $runtimeId: makeAtom('runtime-test'),
+    $storedId: makeAtom('stored-test')
+  }
+  const context = createContext<unknown>(null)
+
+  return {
+    ...actual,
+    SessionViewProvider: context.Provider,
+    useSessionView: () => (useContext(context) as null | object) ?? stub
+  }
+})
 
 // #101683 regression coverage: the delivered-file card must branch on the
 // target's LOCAL filesystem state — an existing directory opens natively with
@@ -33,6 +49,9 @@ vi.mock('@/lib/desktop-fs', () => ({
 }))
 
 vi.mock('@/store/notifications', () => ({ notifyError }))
+
+// Pin the reveal label so the assertions hold on every host OS.
+vi.mock('@/lib/reveal-label', () => ({ pickRevealLabel: (_finder: string, _explorer: string, fileManager: string) => fileManager }))
 
 vi.mock('@/store/preview', async importOriginal => ({
   ...(await importOriginal<typeof PreviewStore>()),
@@ -77,7 +96,8 @@ describe('PreviewAttachment copy-path button', () => {
   beforeEach(() => {
     Object.defineProperty(window, 'hermesDesktop', {
       configurable: true,
-      value: { writeClipboard: vi.fn(async () => {}) }
+      value: { writeClipboard: vi.fn(async () => true) },
+      writable: true
     })
   })
 
@@ -85,7 +105,8 @@ describe('PreviewAttachment copy-path button', () => {
     cleanup()
     Object.defineProperty(window, 'hermesDesktop', {
       configurable: true,
-      value: originalDesktop
+      value: originalDesktop,
+      writable: true
     })
     vi.restoreAllMocks()
   })
@@ -116,7 +137,9 @@ describe('PreviewAttachment copy-path button', () => {
     render(<PreviewAttachment target={TARGET} />)
 
     const button = screen.getByRole('button', { name: 'Copy path' })
-    button.click()
+    await act(async () => {
+      fireEvent.click(button)
+    })
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Path copied' })).toBeTruthy())
   })
@@ -156,7 +179,7 @@ describe('PreviewAttachment local target classification (#101683)', () => {
     render(<PreviewAttachment target="/work/report.md" />)
 
     await screen.findByRole('button', { name: 'Open containing folder' })
-    expect(await buttons()).toEqual(['Open containing folder', 'Open preview'])
+    expect(await buttons()).toEqual(['Open containing folder', 'Copy path', 'Open preview'])
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Open containing folder' }))
@@ -172,7 +195,7 @@ describe('PreviewAttachment local target classification (#101683)', () => {
 
     render(<PreviewAttachment target="/srv/report.md" />)
 
-    expect(await buttons()).toEqual(['Download', 'Open preview'])
+    expect(await buttons()).toEqual(['Download', 'Copy path', 'Open preview'])
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Open preview' }))
@@ -201,7 +224,7 @@ describe('PreviewAttachment local target classification (#101683)', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Open containing folder' }))
     // Its gateway has no such file: neither Download nor the gateway-backed preview is offered.
-    expect(await buttons()).toEqual(['Open containing folder', 'Open'])
+    expect(await buttons()).toEqual(['Open containing folder', 'Copy path', 'Open'])
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Open' })))
 
     expect(revealPath).toHaveBeenCalledWith('/home/me/report.md')

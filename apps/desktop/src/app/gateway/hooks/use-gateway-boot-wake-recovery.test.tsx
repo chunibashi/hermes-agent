@@ -270,7 +270,9 @@ describe('useGatewayBoot tab-wake recovery', () => {
     const settled = vi.fn()
 
     // The branch's own resume is still being answered, and no turn is running.
-    void activeGateway()!.request('session.resume', {}, 60_000).then(settled, settled)
+    // Local policy raises the probe budget to 30s, so this pending request's own
+    // deadline must outlast two probe windows or it would time out mid-test.
+    void activeGateway()!.request('session.resume', {}, 120_000).then(settled, settled)
     FakeWebSocket.pingMode = 'silent'
     act(() => dispatchPairedTabWake())
     await act(async () => {
