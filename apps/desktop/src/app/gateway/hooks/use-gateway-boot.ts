@@ -44,6 +44,7 @@ import {
   resumeDesktopBootForRetry,
   setDesktopBootStep
 } from '@/store/boot'
+import { clearRecentPagesForConnection } from '@/store/browser-recents'
 import { resetBackgroundPollingGuard } from '@/store/composer-status'
 import { warnIfBackendNeedsAttention } from '@/store/config-issues-warning'
 import { primaryWireSource, recordConnectionWire } from '@/store/connection-wire'
@@ -1512,6 +1513,7 @@ export function useGatewayBoot({
         // to a route that no longer exists.
         forgetSessionOwnerHintsForConnection(payload.connectionId)
         forgetItemIndexOwner(payload.connectionId)
+        clearRecentPagesForConnection(payload.connectionId)
       }
     })
 

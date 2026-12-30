@@ -429,12 +429,16 @@ def _apply_default_agent_settings(config: dict):
           "  Run `hermes setup agent` later to customize.")
 
 
-def _prompt_number(label: str, current, cast=int):
-    """Prompt for a number; ``None`` when the answer does not parse."""
+def _parse_number(answer: str, cast=int):
     try:
-        return cast(prompt(label, str(current)))
+        return cast(answer)
     except ValueError:
         return None
+
+
+def _prompt_number(label: str, current, cast=int):
+    """Prompt for a number; ``None`` when the answer does not parse."""
+    return _parse_number(prompt(label, str(current)), cast)
 
 
 def _prompt_int_setting(section: dict, key: str, label: str, current, accept) -> None:
@@ -478,12 +482,17 @@ def setup_agent_settings(config: dict):
     # ── Max Iterations ── (config.yaml is authoritative; never surface a stale legacy .env value)
     # If a legacy .env entry is still around (from pre-PR#18413 setups), prefer the config value so we don't
     # surface a stale number to the user.
-    current_max = str(cfg_get(config, "agent", "max_turns", default=90))
+    current_max = cfg_get(config, "agent", "max_turns")
+    unset = current_max is None  # the built-in default: no limit
     _info("Maximum tool-calling iterations per conversation.",
           "Higher = more complex tasks, but costs more tokens.",
-          f"Press Enter to keep {current_max}. Use 90 for most tasks or 150+ for open exploration.")
-    max_iter = _prompt_number("Max iterations", current_max)
-    if max_iter is None:
+          f"Press Enter to keep {'no limit' if unset else current_max}. Type a number to cap each turn.")
+    answer = prompt("Max iterations", "no limit" if unset else str(current_max))
+    keep_unset = unset and answer == "no limit"
+    max_iter = None if keep_unset else _parse_number(answer)
+    if keep_unset:
+        print_info("Keeping no limit")
+    elif max_iter is None:
         print_warning("Invalid number, keeping current value")
     elif max_iter > 0:
         # config.yaml only; gateway/run.py derives HERMES_MAX_ITERATIONS from agent.max_turns.
@@ -762,7 +771,10 @@ def _run_setup_wizard_impl(args):
     # Existing installation == a provider is configured (a claimed welcome trial counts)
     from hermes_cli import anon_auth
     from hermes_cli.auth import get_active_provider
-    is_existing = bool(get_env_value("OPENROUTER_API_KEY") or get_env_value("OPENAI_BASE_URL")
+    from hermes_cli.key_only_route import model_route_configured
+    # Any provider counts once a model was chosen (#13024). A key alone does not: someone who
+    # exported one before their first `hermes setup` is new, and gets the one-question first run.
+    is_existing = bool(model_route_configured(config) or get_env_value("OPENAI_BASE_URL")
                        or get_active_provider() is not None or anon_auth.free_inference_active())
     _print_banner("│             ☤ Hermes Agent Setup Wizard                │",
                   "├─────────────────────────────────────────────────────────┤",

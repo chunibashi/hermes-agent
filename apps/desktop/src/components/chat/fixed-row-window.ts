@@ -30,6 +30,8 @@ interface FixedRowWindowOptions {
    *  find-in-page source so search reaches rows outside the window. */
   findRows?: readonly string[]
   overscanRows: number
+  /** See `FindVirtualSource`. Keep it stable: a new function registers the source again. */
+  rowOfLine?: (line: number) => number
   rowPx: number
   rowsPerChunk: number
   totalRows: number
@@ -70,6 +72,7 @@ type ChunkWindow = Pick<FixedRowWindow, 'afterRows' | 'beforeRows' | 'endChunk' 
 export function useFixedRowWindow({
   findRows,
   overscanRows,
+  rowOfLine,
   rowPx,
   rowsPerChunk,
   totalRows
@@ -191,9 +194,10 @@ export function useFixedRowWindow({
         // Commit now: the walker highlights the row's DOM right after this.
         flushSync(() => sync(node))
       },
+      rowOfLine,
       rows: findRows
     })
-  }, [findRows, rowPx, sync])
+  }, [findRows, rowOfLine, rowPx, sync])
 
   return { ...win, onScroll, scrollerRef }
 }
