@@ -116,7 +116,6 @@ def activate_fallback_transition(
         # ``prepare_iteration`` is the single owner that rebinds the system prompt to the new
         # route; the armed restart re-enters it and rebuilds the request.
         retry.primary_recovery_attempted = False
-        retry.rebuilt_by_fallback = True
         retry.restart_with_rebuilt_messages = True
         return PostFallbackTransition(resume, retry_count=0, compression_attempts=0)
     if resume is FallbackResume.OUTER_CONTINUE:
